@@ -384,7 +384,7 @@ Statuses compare the code on this branch with the **Phase 1 SRS functional requi
 | FR-6: Forecast temperatures with the trained model | Complete | `services/ml/src/cold_storage_ml/inference.py`, `trend_forecasting.py`; backend `inference/MlClient` |
 | FR-7: Show history, forecast, and actual readings on a line chart and in a table | Partial | `ForecastView` shows forecasts, peak estimates, and actual readings in a table; the line chart is not built yet |
 | FR-8: Warn for each period that exceeds the threshold, with the expected start time | Complete | `threshold_warning.py` (ML); `TemperatureForecastService.warning`; `ForecastView` |
-| FR-9: Evaluate the forecasting model against persistence on held-out data | Partial | Validation results in [`docs/model_baseline.md`](docs/model_baseline.md) and [`docs/model_improvement_experiment.md`](docs/model_improvement_experiment.md); the held-out test run waits until the models are frozen |
+| FR-9: Evaluate the forecasting model against persistence on held-out data | Complete | `services/ml/scripts/evaluate_trend_test.py` scores the frozen models once on the test partition; results in the [QA report](docs/qa_report.md#4-tests-performed) (15 and 30 min meet NFR-3, 60 min misses at 9.8%). Validation work: [`docs/model_baseline.md`](docs/model_baseline.md), [`docs/model_improvement_experiment.md`](docs/model_improvement_experiment.md) |
 | FR-10: Create, edit, and delete product profiles | Partial | Backend API complete: `product/ProductController`, `ProductService` (`/api/v1/products`); desktop product screen not built yet |
 | FR-11: Link a product to a dataset and time range | Partial | Backend complete: `ProductService.checkSource` validates the dataset, sensor, and window; desktop screen not built yet |
 | FR-12: Compute exposure features (time above 4 °C, peak, cumulative exposure) | Implemented at API level | Python `shelf_life.py` calculates interpolated exposure/growth factors; backend sends and stores them; desktop display remains pending |
@@ -444,6 +444,8 @@ The project is tracked across ten milestones. See [PROJECT_TIMELINE.md](PROJECT_
 | CSV parsing uses our own `CsvParser` instead of Apache Commons CSV | It reads the dataset's semicolon layout, reports every invalid row with its reason, and keeps the same rules as the Python preprocessing. |
 | Desktop screens are built in Java code instead of FXML | Screens share layout helpers (`Views`, `MainWindow`), which kept them consistent with less duplication. |
 | Docker Compose starts only MongoDB; the two services run from Maven and Python | JavaFX needs the local desktop, and running the services directly made debugging easier during development. |
+| A row with a missing or non-numeric temperature is kept as a missing reading with a warning that lists its row number, instead of rejecting the file | A few bad sensor readings should not discard a file of 150,000 rows. The rule matches the ML preprocessing, and forecasts and shelf-life estimates refuse windows with missing minutes. Structural problems (missing columns, bad timestamps, duplicates) still reject the file. |
+| Module 2 is checked against published values within 5% instead of the 1% planned for a Q10 model | The published reference shelf lives are rounded, so the reproduction differs by 2.0–3.0% ([`docs/shelf_life.md`](docs/shelf_life.md)). |
 | Audit records are split into one MongoDB collection per category, with separate database accounts for the backend and the ML service | Each service can be limited to inserting into its own collections, which enforces FR-19 in the database and not only in code. |
 
 ## Design Patterns and Principles Applied
@@ -480,9 +482,10 @@ Examples come from the implemented dataset, forecasting, shelf-life, product, pr
 
 The repository uses **JUnit 5, Mockito, and AssertJ** for Java and **pytest** for Python. GitHub Actions runs every suite on each push and pull request ([ci.yml](.github/workflows/ci.yml)).
 
-- **Unit tests:** 92 Java tests (11 desktop, 81 backend) and 115 Python tests. They cover CSV parsing and resampling, the forecast and shelf-life services, product rules, audit writing, the desktop HTTP client and form rules, and the ML preprocessing, models, inference, warnings, and audit events. Poultry tests include published-reference reproduction, lag carryover, short-gap interpolation, and invalid inputs.
+- **Unit tests:** 93 Java tests (11 desktop, 82 backend) and 115 Python tests. They cover CSV parsing and resampling, the forecast and shelf-life services, product rules, audit writing, the desktop HTTP client and form rules, and the ML preprocessing, models, inference, warnings, and audit events. Poultry tests include published-reference reproduction, lag carryover, short-gap interpolation, and invalid inputs.
 - **Integration tests:** `DatasetWorkflowIntegrationTest` runs the backend against a real MongoDB (Testcontainers) for the dataset upload and delete workflow, forecast and shelf-life prediction history, the product create/edit/delete workflow with version checks, and the audit API. `MlClientContractTest` checks the backend against the versioned API examples in [`docs/contracts/examples`](docs/contracts/examples), and `MinuteResamplerTest` checks Java against the Python preprocessing on a shared fixture.
-- **Coverage:** not measured yet; adding JaCoCo and pytest-cov reports is part of M8.
+- **Coverage:** JaCoCo runs with every `verify` and fails the build if a `*Service` class drops below 70% line coverage (NFR-7). Latest run: 91.9% for the backend service classes, 88.5% for the whole backend; CI uploads the HTML report as the `jacoco-coverage` artifact. Python: 90% of `cold_storage_ml` with pytest-cov.
+- **QA report:** the Phase 4 test report, with system tests run against the full stack, the held-out model evaluation, and the defect log, is in [`docs/qa_report.md`](docs/qa_report.md).
 
 ```bash
 ./mvnw --batch-mode verify                    # all Java tests (integration tests need Docker running)
@@ -497,8 +500,8 @@ On Windows use `.\mvnw.cmd` and `.\.venv\Scripts\python.exe`. Without Docker, th
 - The desktop app has no product or Shelf Life screen yet, and Prediction History cannot reopen shelf-life results.
 - The forecast screen shows a table but not the line chart required by FR-7.
 - Forecasts support only SENSOR01, SENSOR02, and SENSOR04, the sensors the models were trained on.
-- Model results so far are on validation data only; the held-out evaluation (FR-9, NFR-3) and the latency measurement (NFR-1) are still to be run.
-- Code coverage is not reported yet (NFR-7).
+- On the held-out test set the 60-minute forecast is 9.8% better than persistence, just short of the 10% target in NFR-3, and it is worse than persistence for SENSOR04 (15 and 30 minutes meet the target).
+- The usability test (NFR-5) has not been run. See the [QA report](docs/qa_report.md) for all open defects.
 
 ## Next Steps
 

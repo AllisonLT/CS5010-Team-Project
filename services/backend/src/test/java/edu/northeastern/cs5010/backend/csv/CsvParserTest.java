@@ -94,6 +94,10 @@ class CsvParserTest {
                 .containsExactly("MISSING_TEMPERATURE", "TEMPERATURE_OUT_OF_RANGE", "HUMIDITY_OUT_OF_RANGE");
         assertThat(parsed.warnings().get(0).rowNumbers()).containsExactly(2, 3, 5);
         assertThat(parsed.warnings().get(1).rowNumbers()).containsExactly(4);
+        assertThat(parsed.warnings()).extracting(CsvWarning::message).containsExactly(
+                "3 rows had no usable temperature and are kept as missing readings",
+                "1 row had a temperature outside -40 to 80 °C and is kept as a missing reading",
+                "1 row had a humidity outside 0 to 100 % and is kept as missing humidity");
     }
 
     @Test

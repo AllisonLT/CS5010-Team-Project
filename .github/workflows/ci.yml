@@ -19,6 +19,15 @@ jobs:
           cache: maven
       - name: Build Java modules and run JUnit 5
         run: bash ./mvnw --batch-mode verify
+      - name: Upload JaCoCo coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage
+          path: |
+            services/backend/target/site/jacoco
+            apps/desktop/target/site/jacoco
+          if-no-files-found: ignore
 
   python:
     runs-on: ubuntu-latest

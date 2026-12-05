@@ -415,10 +415,13 @@ public class CsvParser {
 
         private static String message(String code, int count) {
             String rowsText = count == 1 ? "1 row" : count + " rows";
+            boolean one = count == 1;
+            String keptAsMissingReading = one ? " and is kept as a missing reading" : " and are kept as missing readings";
             return switch (code) {
-                case "MISSING_TEMPERATURE" -> rowsText + " had no usable temperature and are kept as missing readings";
-                case "TEMPERATURE_OUT_OF_RANGE" -> rowsText + " had a temperature outside -40 to 80 °C and are kept as missing readings";
-                case "HUMIDITY_OUT_OF_RANGE" -> rowsText + " had a humidity outside 0 to 100 % and are kept as missing humidity";
+                case "MISSING_TEMPERATURE" -> rowsText + " had no usable temperature" + keptAsMissingReading;
+                case "TEMPERATURE_OUT_OF_RANGE" -> rowsText + " had a temperature outside -40 to 80 °C" + keptAsMissingReading;
+                case "HUMIDITY_OUT_OF_RANGE" -> rowsText + " had a humidity outside 0 to 100 % and "
+                        + (one ? "is" : "are") + " kept as missing humidity";
                 case "REPEATED_HEADER" -> count + " repeated header line" + (count == 1 ? " was" : "s were") + " skipped";
                 case "ROWS_SORTED" -> "Rows were not in time order and have been sorted";
                 default -> rowsText + ": " + code;

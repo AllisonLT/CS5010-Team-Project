@@ -499,6 +499,17 @@ class DatasetWorkflowIntegrationTest {
                 .andExpect(header().string("Content-Type", org.hamcrest.Matchers.containsString("json")));
     }
 
+    @Test
+    void openApiDocumentDescribesTheRestApi() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/datasets'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/predictions/temperature'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/predictions/shelf-life'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/products/{id}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audit-logs'].get").exists());
+    }
+
     private void assertNothingStored() throws IOException {
         assertThat(mongoTemplate.findAll(DatasetDocument.class)).isEmpty();
         try (Stream<Path> datasets = Files.list(uploads.resolve("datasets"));

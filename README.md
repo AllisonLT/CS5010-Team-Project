@@ -332,6 +332,46 @@ In the JavaFX application:
 
 Each prediction requires **61 consecutive, valid one-minute readings** ending at the selected origin. Other sensor IDs are not supported by the currently trained models.
 
+#### Run a temperature prediction directly (without JavaFX)
+
+Complete preprocessing and model preparation in Steps 4–5, start MongoDB (Step 6),
+and leave FastAPI running in its own terminal (Step 7). The commands below run the
+temperature model directly; Spring Boot and JavaFX are not required for this check.
+Run them from the repository root in another terminal.
+
+### Windows
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready
+
+.\.venv\Scripts\python.exe services\ml\scripts\make_forecast_request.py --input data\processed\forecasting\all_sensors.csv --sensor SENSOR02 --threshold 10 --output data\processed\forecasting\sample_forecast_request.json
+
+$body = Get-Content -Raw data\processed\forecasting\sample_forecast_request.json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/predictions/temperature -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 10
+```
+
+replace `.\.venv\Scripts\python.exe` with `.\.conda-env\python.exe` if the environment is a conda
+
+### macOS
+
+```bash
+curl --fail-with-body http://127.0.0.1:8000/api/v1/ready
+
+./.venv/bin/python services/ml/scripts/make_forecast_request.py --input data/processed/forecasting/all_sensors.csv --sensor SENSOR02 --threshold 10 --output data/processed/forecasting/sample_forecast_request.json
+
+curl --fail-with-body -X POST http://127.0.0.1:8000/api/v1/predictions/temperature \
+  -H "Content-Type: application/json" \
+  --data-binary @data/processed/forecasting/sample_forecast_request.json
+```
+
+Possible error returns:
+
+HTTP 503 -> unavailable forecasting artifacts
+
+HTTP 422 -> rejected
+
+The module will report an error if no complete 61-minute history exists.
+
 ### 9. Build and Run Automated Tests
 
 Run these commands after installing the dependencies in Step 3. Start Docker Desktop before running Maven if you want the MongoDB integration tests included. Testcontainers starts its own MongoDB instance. Python tests use temporary model fixtures and a mocked audit collection, so you can run them with the application stopped and before downloading the datasets or training the models.

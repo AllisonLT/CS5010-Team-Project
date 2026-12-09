@@ -40,6 +40,11 @@ CS5010-Team-Project/
 
 ## Setup and Run
 
+For the separate CPU-only beef quality-classification baseline (#33), see
+[baseline commands, split, and validation results](docs/beef_baseline.md).
+It is an offline experiment, not the poultry shelf-life API or a cold-storage
+remaining-shelf-life model.
+
 This section describes how to build, run, and test the Smart Cold Storage Monitor locally on **Windows (PowerShell)** and **macOS (Terminal)**. The application consists of a JavaFX desktop UI, a Spring Boot backend, a Python FastAPI forecasting service, and MongoDB. Run all commands from the **repository root** unless otherwise noted.
 
 ### 1. Prerequisites

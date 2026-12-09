@@ -73,6 +73,19 @@ def load_development_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dic
     )
 
 
+def classification_metrics(actual, predicted) -> dict:
+    per_class = classification_report(actual, predicted, labels=CLASSES,
+                                      output_dict=True, zero_division=0)
+    return {
+        "accuracy": float(accuracy_score(actual, predicted)),
+        "macro_f1": float(f1_score(actual, predicted, labels=CLASSES,
+                                   average="macro", zero_division=0)),
+        "per_class": {label: per_class[label] for label in CLASSES},
+        "confusion_matrix": {"labels": CLASSES, "rows": "actual", "columns": "predicted",
+                             "counts": confusion_matrix(actual, predicted, labels=CLASSES).tolist()},
+    }
+
+
 def evaluate_majority(train: pd.DataFrame, validation: pd.DataFrame) -> dict:
     for name, frame in (("train", train), ("validation", validation)):
         if frame.empty or not {"class", "series_id"}.issubset(frame.columns):
@@ -85,23 +98,13 @@ def evaluate_majority(train: pd.DataFrame, validation: pd.DataFrame) -> dict:
     # No predictors: this is a label-frequency reference, not a sensor model.
     baseline.fit(np.zeros((len(train), 1)), train["class"])
     predicted = baseline.predict(np.zeros((len(validation), 1)))
-    per_class = classification_report(
-        validation["class"], predicted, labels=CLASSES, output_dict=True, zero_division=0,
-    )
     return {
         "method": "training_majority_class",
         "predicted_class": str(predicted[0]),
         "predictors": [],
         "training_class_counts": {c: int((train["class"] == c).sum()) for c in CLASSES},
         "validation_class_counts": {c: int((validation["class"] == c).sum()) for c in CLASSES},
-        "accuracy": float(accuracy_score(validation["class"], predicted)),
-        "macro_f1": float(f1_score(validation["class"], predicted, labels=CLASSES,
-                                   average="macro", zero_division=0)),
-        "per_class": {c: per_class[c] for c in CLASSES},
-        "confusion_matrix": {
-            "labels": CLASSES, "rows": "actual", "columns": "predicted",
-            "counts": confusion_matrix(validation["class"], predicted, labels=CLASSES).tolist(),
-        },
+        **classification_metrics(validation["class"], predicted),
         "undefined_metric_policy": "Precision/recall/F1 with zero denominator are reported as 0.",
     }
 

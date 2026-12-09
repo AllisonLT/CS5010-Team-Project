@@ -43,7 +43,10 @@ def load_series(content: bytes, series_id: str) -> pd.DataFrame:
     return frame
 
 
-def load_development_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+def load_dataset_series(path: Path, series_ids: tuple[str, ...]) -> tuple[pd.DataFrame, dict]:
+    if not series_ids or len(set(series_ids)) != len(series_ids) or not set(series_ids).issubset(
+            {*TRAIN_SERIES, *VALIDATION_SERIES, *TEST_SERIES}):
+        raise ValueError("Request distinct named beef series TS1 through TS5")
     archive = path.read_bytes()
     outer_hash = hashlib.sha256(archive).hexdigest()
     if outer_hash != ARCHIVE_SHA256:
@@ -60,16 +63,24 @@ def load_development_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dic
             raise ValueError("Expected exactly TS1.csv through TS5.csv")
         frames = {}
         hashes = {}
-        # TS5 is deliberately not opened or evaluated by this pipeline.
-        for series in (*TRAIN_SERIES, *VALIDATION_SERIES):
+        for series in series_ids:
             content = source.read(f"{series}.csv")
             hashes[series] = hashlib.sha256(content).hexdigest()
             frames[series] = load_series(content, series)
+    return pd.concat([frames[s] for s in series_ids], ignore_index=True), {
+        "source_archive_sha256": ARCHIVE_SHA256, "downloaded_file_sha256": outer_hash,
+        "csv_sha256": hashes,
+    }
+
+
+def load_development_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    # Classification and training workflows deliberately do not open TS5.
+    frame, provenance = load_dataset_series(path, (*TRAIN_SERIES, *VALIDATION_SERIES))
+    provenance["development_csv_sha256"] = provenance.pop("csv_sha256")
     return (
-        pd.concat([frames[s] for s in TRAIN_SERIES], ignore_index=True),
-        pd.concat([frames[s] for s in VALIDATION_SERIES], ignore_index=True),
-        {"source_archive_sha256": ARCHIVE_SHA256, "downloaded_file_sha256": outer_hash,
-         "development_csv_sha256": hashes},
+        frame.loc[frame["series_id"].isin(TRAIN_SERIES)].reset_index(drop=True),
+        frame.loc[frame["series_id"].isin(VALIDATION_SERIES)].reset_index(drop=True),
+        provenance,
     )
 
 

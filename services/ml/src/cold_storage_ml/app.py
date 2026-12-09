@@ -19,6 +19,12 @@ from cold_storage_ml.quality_inference import (
     QualityInputError, QualityModelUnavailable, QualityPredictionError,
     QualityRequest, QualityService, quality_artifact_path,
 )
+from cold_storage_ml.remaining_life_inference import (
+    RemainingLifeRequest, RemainingLifeService, remaining_life_artifact_path,
+)
+from cold_storage_ml.product_inference import (
+    ProductInputError, ProductModelUnavailable, ProductPredictionError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +35,9 @@ alerts = AlertRegistry(clear_after=3)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if getattr(request.scope.get("route"), "name", None) != "predict_quality":
+    if getattr(request.scope.get("route"), "name", None) not in ("predict_quality", "predict_remaining_life"):
         return await request_validation_exception_handler(request, exc)
-    # Do not echo histories or non-JSON NaN/Infinity values in quality errors.
+    # Do not echo histories or non-JSON NaN/Infinity values in product-model errors.
     return JSONResponse(status_code=422, content={"detail": [
         {key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()
     ]})
@@ -177,6 +183,45 @@ def predict_quality(payload: QualityRequest, request: Request) -> dict:
     request.state.audit_details.update({
         "qualityClass": result["quality_class"], "modelVersion": result["model"]["version"],
         "flags": result["flags"],
+    })
+    return result
+
+
+@lru_cache(maxsize=1)
+def get_remaining_life_service() -> RemainingLifeService:
+    return RemainingLifeService(remaining_life_artifact_path())
+
+
+def _available_remaining_life_service() -> RemainingLifeService:
+    try:
+        return get_remaining_life_service()
+    except ProductModelUnavailable as exc:
+        logger.exception("Remaining-time artifact is not ready")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/remaining-life/ready")
+def remaining_life_ready() -> dict:
+    return _available_remaining_life_service().capabilities()
+
+
+@audited.post("/api/v1/predictions/remaining-life")
+def predict_remaining_life(payload: RemainingLifeRequest, request: Request) -> dict:
+    request.state.audit_details = {
+        "productType": payload.product_id, "historyMinutes": len(payload.history),
+        "predictionTask": "beef_time_to_spoiled_label",
+    }
+    service = _available_remaining_life_service()
+    try:
+        result = service.predict(payload)
+    except ProductInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProductPredictionError as exc:
+        logger.exception("Remaining-time estimator failed")
+        raise HTTPException(status_code=500, detail="Remaining-time model could not produce a valid prediction") from exc
+    request.state.audit_details.update({
+        "estimatedHoursToSpoiledLabel": result["estimated_hours_to_spoiled_label"],
+        "modelVersion": result["model"]["version"], "flags": result["flags"],
     })
     return result
 

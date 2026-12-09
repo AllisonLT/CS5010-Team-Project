@@ -25,8 +25,8 @@ REQUIRED_COLUMNS = ["product_id", "series_id", "minute", "temperature_c", "quali
 
 
 def validate_data(frame: pd.DataFrame, product_id: str) -> pd.DataFrame:
-    if not product_id.strip() or product_id != product_id.strip():
-        raise ValueError("Product ID must be nonempty and unpadded")
+    if not product_id.strip() or product_id != product_id.strip() or len(product_id) > 128:
+        raise ValueError("Product ID must be nonempty, unpadded, and at most 128 characters")
     missing = set(REQUIRED_COLUMNS) - set(frame.columns)
     if missing:
         raise ValueError(f"Missing training columns: {sorted(missing)}")
@@ -116,6 +116,12 @@ def train_quality_model(train: pd.DataFrame, validation: pd.DataFrame,
         "validation_series": sorted(validation["series_id"].unique()),
         "train_rows": len(train), "validation_rows": len(validation),
         "feature_columns": FEATURE_COLUMNS, "class_labels": CLASSES,
+        "input_schema_version": 1,
+        "interval_minutes": 1,
+        "training_feature_ranges": {
+            column: [float(xtrain[column].min()), float(xtrain[column].max())]
+            for column in FEATURE_COLUMNS
+        },
         "feature_policy": "causal one-minute exposure including current bin; no gas sensors, TVC, or labels",
         "training_temperature_range_c": [float(train["temperature_c"].min()),
                                           float(train["temperature_c"].max())],

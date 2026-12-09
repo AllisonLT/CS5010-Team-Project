@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import math
 
@@ -11,10 +15,26 @@ from cold_storage_ml.inference import ForecastRequest, ForecastService, artifact
 from cold_storage_ml.alert_policy import AlertRegistry
 from cold_storage_ml.audit import AuditedRoute, audit_lifespan
 from cold_storage_ml.shelf_life import ShelfLifeRequest, estimate_shelf_life
+from cold_storage_ml.quality_inference import (
+    QualityInputError, QualityModelUnavailable, QualityPredictionError,
+    QualityRequest, QualityService, quality_artifact_path,
+)
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Smart Cold Storage Monitor ML", version="0.1.0", lifespan=audit_lifespan)
 audited = APIRouter(route_class=AuditedRoute)
 alerts = AlertRegistry(clear_after=3)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if getattr(request.scope.get("route"), "name", None) != "predict_quality":
+        return await request_validation_exception_handler(request, exc)
+    # Do not echo histories or non-JSON NaN/Infinity values in quality errors.
+    return JSONResponse(status_code=422, content={"detail": [
+        {key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()
+    ]})
 
 
 class HealthResponse(BaseModel):
@@ -120,6 +140,45 @@ def predict_shelf_life(payload: ShelfLifeRequest, request: Request) -> dict:
         return estimate_shelf_life(payload)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@lru_cache(maxsize=1)
+def get_quality_service() -> QualityService:
+    return QualityService(quality_artifact_path())
+
+
+def _available_quality_service() -> QualityService:
+    try:
+        return get_quality_service()
+    except QualityModelUnavailable as exc:
+        logger.exception("Quality artifact is not ready")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/quality/ready")
+def quality_ready() -> dict:
+    return _available_quality_service().capabilities()
+
+
+@audited.post("/api/v1/predictions/quality")
+def predict_quality(payload: QualityRequest, request: Request) -> dict:
+    request.state.audit_details = {
+        "productType": payload.product_id, "historyMinutes": len(payload.history),
+        "predictionTask": "quality_classification",
+    }
+    service = _available_quality_service()
+    try:
+        result = service.predict(payload)
+    except QualityInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except QualityPredictionError as exc:
+        logger.exception("Quality estimator failed")
+        raise HTTPException(status_code=500, detail="Quality model could not produce a valid prediction") from exc
+    request.state.audit_details.update({
+        "qualityClass": result["quality_class"], "modelVersion": result["model"]["version"],
+        "flags": result["flags"],
+    })
+    return result
 
 
 app.include_router(audited)

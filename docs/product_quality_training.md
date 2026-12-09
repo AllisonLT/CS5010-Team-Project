@@ -32,6 +32,8 @@ Outputs:
 - `models\artifacts\beef\run1\quality_classifier.joblib`: selected fitted pipeline
   or estimator, exact feature order, product identity, input assumptions, model
   configurations, source hashes, and dependency versions.
+  Current artifacts also record the input schema, one-minute interval, and
+  per-feature training-support bounds required by the quality serving API.
 - `data\processed\beef\run1\validation_metrics.json`: both models' and baselines'
   metrics, provenance, split, limitations, and selected model identity.
 - `data\processed\beef\run1\validation_predictions.csv`: validation labels and
@@ -101,7 +103,8 @@ Both CSVs must have these columns:
 product_id,series_id,minute,temperature_c,quality_class
 ```
 
-- `product_id`: exactly the product passed to the CLI; one product per run.
+- `product_id`: exactly the product passed to the CLI; one product per run,
+  at most 128 characters, nonempty and unpadded.
 - `series_id`: globally distinct batch/cut identifiers, disjoint between splits.
   Do not rename parts of the same physical batch to manufacture a split.
 - `minute`: consecutive integers from 1, starting at actual storage start for
@@ -121,9 +124,11 @@ definitions. Matching column names alone does not establish scientific suitabili
 Keep an additional final test set outside the supplied CSVs.
 
 An unlabeled manager's temperature upload remains **inference input**, not
-training data. The generic CLI prepares an artifact only; serving it with product,
-temperature-support, and history validation is future #35 work. GUI integration
-and deployment approval remain separate.
+training data. The CLI prepares an artifact; the separate
+[quality inference API](product_quality_inference.md) serves it with product,
+temperature-support, and history validation. Artifacts created before #35 must
+be regenerated to include support metadata. GUI integration and deployment
+approval remain separate.
 
 ## Checks and scope
 

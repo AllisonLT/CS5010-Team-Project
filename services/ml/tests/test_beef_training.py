@@ -59,6 +59,12 @@ def test_rejects_gaps_duplicate_minutes_and_non_starting_history():
             validate_data(data, "beef")
 
 
+def test_training_rejects_product_identifiers_too_long_for_serving():
+    product_id = "b" * 129
+    with pytest.raises(ValueError, match="128"):
+        validate_data(series().assign(product_id=product_id), product_id)
+
+
 def test_rejects_leaking_batches_and_single_training_class():
     with pytest.raises(ValueError, match="disjoint"):
         train_quality_model(series(), series(), "beef", {})

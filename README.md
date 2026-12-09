@@ -6,7 +6,7 @@ Smart Cold Storage Monitor is a local desktop application for cold-storage manag
 
 | Member | GitHub Username | Role |
 |---|---|---|
-| Zi Ye | [@AllisonLT](https://github.com/AllisonLT) | Fullstack Developer |
+| Zi Ye | [@AllisonLT](https://github.com/AllisonLT) | ML Developer |
 | Leyang Pan | [@YuanSu526](https://github.com/YuanSu526) | ML Developer |
 | Bo Sun | [@qianxi66](https://github.com/qianxi66) | Fullstack Developer |
 

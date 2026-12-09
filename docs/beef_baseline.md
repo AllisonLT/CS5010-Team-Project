@@ -21,7 +21,9 @@ limitations. No training on simulated poultry labels is substituted for real dat
 - Validation: TS4 (2,160 rows; a separate beef cut).
 - Reserved final test: TS5. The script does not read or score its CSV.
   Initial dataset assessment profiled it before this split was fixed; it is not
-  claimed to be entirely unseen.
+  claimed to be entirely unseen. The later
+  [remaining-time regression experiment](beef_remaining_life.md) evaluates TS5
+  separately; this classification baseline still does not.
 - No row-wise random split, tuning, preprocessing fitting, or GPU is involved.
   Only four development series are loaded, with archive/CSV hashes in the report.
 - `class` and `TVC` must not become predictors in a future spoilage classifier.

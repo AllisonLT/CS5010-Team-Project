@@ -544,6 +544,26 @@ estimator failures return 500.
 and training-support bounds. `/api/v1/ready` remains forecasting-only.
 Spring Boot and JavaFX do not yet call this experimental API; API A is unchanged.
 
+### Experimental: `POST /api/v1/predictions/remaining-life`
+
+This separate beef-only regression endpoint predicts hours to the dataset's
+first `spoiled` label, not validated refrigerated shelf life. Its complete
+request/response, training, final evaluation, and startup contract is in
+[beef_remaining_life.md](beef_remaining_life.md).
+
+Required inputs are `product_id: "beef"`, `storage_start_known: true`, and
+complete consecutive one-minute Celsius history from minute 1. The result
+includes `estimated_hours_to_spoiled_label`, hours as the target unit, future
+continuation assumptions, model identity, actual `active_predictors`, descriptive
+exposure factors, flags, and limitations. The selected five-cut experiment
+uses elapsed age only; temperature sensitivity is not demonstrated. Arbitrary
+future-temperature overrides, out-of-support histories, and other products are
+rejected with 422. Artifact failures return 503; estimator failures return 500.
+
+`GET /api/v1/remaining-life/ready` independently advertises its support and
+assumptions. The poultry `/predictions/shelf-life`, quality classifier, and API A
+are unchanged. Java/GUI integration remains separate.
+
 ## 4. Contract tests (for #28)
 
 - A JSON file of example requests and responses for both APIs lives in `docs/contracts/examples/` (to be added with #28). JUnit tests check the backend's mapping against them. pytest checks that FastAPI accepts the requests and returns responses with the same fields and types.

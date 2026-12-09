@@ -25,7 +25,11 @@ The script fits scaled logistic regression and a random forest on TS1-TS3,
 compares both with the #33 majority baseline on TS4, and saves the candidate
 with highest validation macro F1 (then accuracy, then model name as tie-breaks).
 Hyperparameters are fixed in code, not searched on validation. The validation
-scores used for selection remain exploratory. TS5 is not read or evaluated.
+scores used for selection remain exploratory. TS5 is not read or evaluated by
+this classification CLI. The separate
+[remaining-time regression experiment](beef_remaining_life.md) now reports its
+single final TS5 evaluation; it must not be described as an entirely untouched
+dataset holdout for future development.
 
 Outputs:
 

@@ -73,7 +73,9 @@ baseline after inspection, with no shelf-life or cold-storage claims.
 The implemented training-set-majority classifier (`DummyClassifier`) uses CPU
 only, whole-series splits, and per-class precision/recall/F1, macro F1, and a
 confusion matrix. It is not a replacement for the poultry API.
-Remaining-shelf-life regression still needs a defensible target definition.
+A subsequently approved [remaining-time experiment](beef_remaining_life.md)
+uses hours to the recorded first `spoiled` label as an operational target.
+This does not establish a measured biological shelf-life target.
 
 ## Inspection findings
 
@@ -88,9 +90,11 @@ Remaining-shelf-life regression still needs a defensible target definition.
   and class transitions occur on hourly boundaries. Treat minute rows as correlated;
   the source's ground-truth sampling/label assignment must still be reviewed.
 - TS5 was profiled in the initial suitability inspection before the split was
-  fixed; it must not be described as completely unseen. No predictive metrics
-  were calculated on it. It is reserved from subsequent baseline training,
-  validation, and tuning; the evaluation script never opens its CSV.
+  fixed; it must not be described as completely unseen. The classification
+  baseline/training scripts still never open its CSV. The separately approved
+  remaining-time regressor has now used TS5 once for final predictive evaluation,
+  after selection was frozen, with no fitting/tuning on it; see its
+  [results and limitations](beef_remaining_life.md).
 
 ## Suitability and next gate
 

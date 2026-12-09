@@ -24,8 +24,10 @@ Choose new output directories if those files already exist. The training script
 now saves per-feature training-support bounds and input-schema metadata.
 **Older artifacts, including the original beef `run1`, must be regenerated**;
 the service refuses them instead of inventing missing support information.
-This does not change model parameters, splits, selection, or the untouched TS5
-predictive holdout. TS5 was previously profiled structurally, not scored.
+This does not change classification parameters, splits, or selection. The
+classifier CLI still does not evaluate TS5. A separately approved
+[remaining-time regression experiment](beef_remaining_life.md) now records a
+single final TS5 evaluation after freezing its selection.
 
 The default artifact is `models\artifacts\quality\quality_classifier.joblib`.
 To use a different locally trained product/run, configure a file path in the

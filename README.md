@@ -40,6 +40,8 @@ CS5010-Team-Project/
 
 ## Experimental Beef Spoilage / Remaining-Time Model
 
+Validation report: [docs/spoilage_validation.md](docs/spoilage_validation.md).
+
 The CPU-only regressor estimates **hours until the dataset's first `spoiled`
 label**, using the five beef-cut series in
 [Mendeley version 3](https://doi.org/10.17632/mwmhh766fc.3).

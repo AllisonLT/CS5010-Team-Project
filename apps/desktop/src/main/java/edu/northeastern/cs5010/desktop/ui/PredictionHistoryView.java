@@ -24,9 +24,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.function.Function;
 
-/** Lists saved predictions and opens the original forecast result. */
+/** Lists saved predictions and opens their original results without rerunning inference. */
 final class PredictionHistoryView {
     private static final String FORECAST = "TEMPERATURE_FORECAST";
+    private static final String SHELF_LIFE = "SHELF_LIFE";
 
     private final BackendClient client;
     private final VBox page = Views.page("Prediction History");
@@ -43,7 +44,9 @@ final class PredictionHistoryView {
 
     PredictionHistoryView(BackendClient client) {
         this.client = client;
-        type.getItems().addAll("All", typeLabel(FORECAST));
+        type.setId("prediction-type");
+        table.setId("prediction-history");
+        type.getItems().addAll("All", typeLabel(FORECAST), typeLabel(SHELF_LIFE));
         type.getSelectionModel().selectFirst();
         from.setEditable(false);
         to.setEditable(false);
@@ -78,6 +81,7 @@ final class PredictionHistoryView {
         VBox.setVgrow(table, Priority.ALWAYS);
 
         Button open = new Button("Open prediction");
+        open.setId("open-prediction");
         open.disableProperty().bind(table.disableProperty().or(table.getSelectionModel().selectedItemProperty().isNull()));
         open.setOnAction(e -> open(table.getSelectionModel().getSelectedItem()));
         previous.setOnAction(e -> load(applied, current.page() - 1));
@@ -100,7 +104,7 @@ final class PredictionHistoryView {
             return;
         }
         ZoneId zone = ZoneId.systemDefault();
-        load(new Filters(type.getSelectionModel().getSelectedIndex() == 0 ? null : FORECAST,
+        load(new Filters(filterType(type.getSelectionModel().getSelectedIndex()),
                 start == null ? null : start.atStartOfDay(zone).toInstant(),
                 end == null ? null : end.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1)), 0);
     }
@@ -119,8 +123,21 @@ final class PredictionHistoryView {
     }
 
     private void open(ApiModels.PredictionSummary row) {
+        if (SHELF_LIFE.equals(row.type())) {
+            setLoading(true, "Loading saved shelf-life estimate...");
+            Async.run(() -> client.savedShelfLife(row.id()), result -> {
+                setLoading(false, pageStatus());
+                if (page.getScene() != null) {
+                    showDialog("Saved shelf-life estimate", ShelfLifeView.resultContent(result));
+                }
+            }, error -> {
+                setLoading(false, "Could not open the saved shelf-life estimate.");
+                Errors.show(error);
+            });
+            return;
+        }
         if (!FORECAST.equals(row.type())) {
-            status.setText("The desktop viewer is available for temperature forecasts.");
+            status.setText("Unsupported prediction type: " + row.type());
             return;
         }
         setLoading(true, "Loading saved forecast…");
@@ -139,17 +156,30 @@ final class PredictionHistoryView {
         VBox content = Views.page("Saved prediction from " + Views.local(result.createdAt()));
         content.getChildren().addAll(Views.wrapped(subject(row) + " · " + result.sensorId()),
                 ForecastView.resultContent(result));
+        showDialog("Saved temperature forecast", content);
+    }
+
+    private void showDialog(String title, Node content) {
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         scroll.setPrefViewportWidth(690);
         scroll.setPrefViewportHeight(390);
         Dialog<Void> dialog = new Dialog<>();
         dialog.initOwner(page.getScene().getWindow());
-        dialog.setTitle("Saved temperature forecast");
+        dialog.setTitle(title);
         dialog.setResizable(true);
         dialog.getDialogPane().setContent(scroll);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         dialog.show();
+    }
+
+    static String filterType(int index) {
+        return switch (index) {
+            case 0 -> null;
+            case 1 -> FORECAST;
+            case 2 -> SHELF_LIFE;
+            default -> throw new IllegalArgumentException("Unknown prediction filter: " + index);
+        };
     }
 
     private void setLoading(boolean loading, String message) {

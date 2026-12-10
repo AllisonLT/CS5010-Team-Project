@@ -2,6 +2,8 @@ package edu.northeastern.cs5010.desktop.client;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,96 @@ class BackendClientTest {
     private BackendClient client;
     private final AtomicReference<String> lastBody = new AtomicReference<>();
     private final AtomicReference<String> lastContentType = new AtomicReference<>();
+
+    @Test
+    void capabilitiesSupplyProductDefaultsAndSupportedRanges() {
+        respond("/api/v1/capabilities", 200, """
+                {"forecastHorizonsMinutes":[15,30,60],"forecastMinimumHistoryMinutes":60,
+                 "forecastSensorIds":["S1"],"productCategories":[{"code":"FRESH_POULTRY_AEROBIC",
+                 "label":"Fresh poultry (aerobic storage)","initialLogCount":{"min":1,"max":4,"defaultValue":2},
+                 "physiologicalStateAlpha0":{"min":0.1,"max":1,"defaultValue":1},
+                 "validatedTemperatureRangeC":{"min":0,"max":30,"defaultValue":4}}],
+                 "maxUploadBytes":1000,"shelfLifeMaxGapMinutes":10}
+                """);
+        var capabilities = client.capabilities();
+        assertThat(capabilities.productCategories()).singleElement().satisfies(category -> {
+            assertThat(category.code()).isEqualTo("FRESH_POULTRY_AEROBIC");
+            assertThat(category.initialLogCount().defaultValue()).isEqualTo(2);
+            assertThat(category.physiologicalStateAlpha0().min()).isEqualTo(0.1);
+            assertThat(category.validatedTemperatureRangeC().max()).isEqualTo(30);
+        });
+        assertThat(capabilities.shelfLifeMaxGapMinutes()).isEqualTo(10);
+    }
+
+    @Test
+    void productCrudPreservesSourceAndOptimisticVersion() throws IOException {
+        String product = """
+                {"id":"p1","name":"Batch","category":"FRESH_POULTRY_AEROBIC","initialLogCount":2,
+                 "physiologicalStateAlpha0":1,"temperatureSource":{"datasetId":"d1","sensorId":"S1",
+                 "start":"2024-09-02T09:36:00","end":"2024-09-02T11:36:00"},
+                 "notes":"demo","status":"ACTIVE","version":3,
+                 "createdAt":"2026-11-07T20:00:00Z","updatedAt":"2026-11-07T20:00:00Z"}
+                """;
+        AtomicReference<String> method = new AtomicReference<>();
+        server.createContext("/api/v1/products", exchange -> {
+            method.set(exchange.getRequestMethod());
+            lastBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            boolean list = "GET".equals(method.get());
+            send(exchange, "DELETE".equals(method.get()) ? 204 : list ? 200 : 201,
+                    "DELETE".equals(method.get()) ? "" : list ? "[" + product + "]" : product);
+        });
+        var source = new ApiModels.TemperatureSource("d1", "S1", "2024-09-02T09:36:00", "2024-09-02T11:36:00");
+        var created = client.createProduct(new ApiModels.ProductRequest("Batch", "FRESH_POULTRY_AEROBIC",
+                2.0, 1.0, source, "demo", null));
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(created.temperatureSource()).isEqualTo(source);
+        JsonNode sent = new ObjectMapper().readTree(lastBody.get());
+        assertThat(sent.get("version").isNull()).isTrue();
+        client.updateProduct("p1", new ApiModels.ProductRequest("Batch", "FRESH_POULTRY_AEROBIC",
+                2.0, 1.0, source, "demo", created.version()));
+        assertThat(method.get()).isEqualTo("PUT");
+        assertThat(new ObjectMapper().readTree(lastBody.get()).get("version").asLong()).isEqualTo(3);
+        assertThat(client.products()).singleElement().satisfies(p -> assertThat(p.id()).isEqualTo("p1"));
+        client.deleteProduct("p1");
+        assertThat(method.get()).isEqualTo("DELETE");
+    }
+
+    @Test
+    void shelfLifePostsOnlyProductAndFutureAssumptionAndReopensSavedResponse() throws IOException {
+        String response = """
+                {"id":"s1","type":"SHELF_LIFE","createdAt":"2026-11-07T20:00:00Z","productId":"p1",
+                 "productName":"Batch","category":"FRESH_POULTRY_AEROBIC",
+                 "temperatureSource":{"datasetId":"d1","sensorId":"S1","start":"2024-09-02T09:36:00",
+                 "end":"2024-09-02T11:36:00"},"futureTemperatureC":4,"remainingShelfLifeHours":60,
+                 "shelfLifeUsedFraction":0.2,"spoilageRisk":"LOW","estimatedLogCount":2.5,"pastSpoilageLevel":false,
+                 "factors":{"minutesAbove4C":12,"peakTemperatureC":6,"meanTemperatureC":4,
+                 "growthShareAbove4C":0.3},"interpolatedMinutes":2,"flags":["INTERPOLATED"],
+                 "limitations":["Not a safety guarantee"],"model":{"name":"poultry","version":"v1",
+                 "citationDoi":"10.example/model","mlServiceVersion":"0.1"},"durationMs":15}
+                """;
+        respond("/api/v1/predictions/shelf-life", 201, response);
+        respond("/api/v1/predictions/s1", 200, response);
+        var result = client.shelfLife(new ApiModels.ShelfLifeRequest("p1", null));
+        JsonNode sent = new ObjectMapper().readTree(lastBody.get());
+        assertThat(sent.size()).isEqualTo(2);
+        assertThat(sent.get("productId").asText()).isEqualTo("p1");
+        assertThat(sent.get("futureTemperatureC").isNull()).isTrue();
+        assertThat(result.factors().growthShareAbove4C()).isEqualTo(0.3);
+        assertThat(result.model().citationDoi()).isEqualTo("10.example/model");
+        assertThat(client.savedShelfLife("s1")).isEqualTo(result);
+        client.shelfLife(new ApiModels.ShelfLifeRequest("p1", 5.0));
+        assertThat(new ObjectMapper().readTree(lastBody.get()).get("futureTemperatureC").asDouble()).isEqualTo(5);
+    }
+
+    @Test
+    void productVersionConflictIsNotHidden() {
+        respond("/api/v1/products/p1", 409, """
+                {"status":409,"code":"VERSION_CONFLICT","title":"Product changed",
+                 "detail":"Reload the product before editing again.","errors":[]}""");
+        var error = catchThrowableOfType(BackendException.class, () -> client.updateProduct("p1",
+                new ApiModels.ProductRequest("Batch", "FRESH_POULTRY_AEROBIC", 2.0, 1.0, null, "", 1L)));
+        assertThat(error.error().code()).isEqualTo("VERSION_CONFLICT");
+    }
 
     @BeforeEach
     void start() throws IOException {

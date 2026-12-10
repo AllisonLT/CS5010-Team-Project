@@ -36,7 +36,6 @@ public class MainWindow {
     private final Label databaseStatus = new Label("Database: …");
     private final Label mlStatus = new Label("ML service: …");
     private final Map<Screen, Supplier<Node>> factories = new EnumMap<>(Screen.class);
-    private final Map<Screen, Node> screens = new EnumMap<>(Screen.class);
 
     public MainWindow(BackendClient client) {
         this.client = client;
@@ -45,7 +44,7 @@ public class MainWindow {
         factories.put(Screen.HOME, () -> new HomeView(client, this::open).node());
         factories.put(Screen.DATASETS, () -> new DatasetsView(client).node());
         factories.put(Screen.FORECAST, () -> new ForecastView(client).node());
-        factories.put(Screen.SHELF_LIFE, () -> placeholder(Screen.SHELF_LIFE, "#38"));
+        factories.put(Screen.SHELF_LIFE, () -> new ShelfLifeView(client).node());
         factories.put(Screen.HISTORY, () -> new PredictionHistoryView(client).node());
         factories.put(Screen.AUDIT, () -> new AuditView(client).node());
 
@@ -87,12 +86,8 @@ public class MainWindow {
     }
 
     private void show(Screen screen) {
-        // Datasets can change on other screens, so those screens are rebuilt each time they are opened.
-        Node node = screen == Screen.HOME || screen == Screen.DATASETS || screen == Screen.FORECAST
-                || screen == Screen.HISTORY || screen == Screen.AUDIT
-                ? factories.get(screen).get()
-                : screens.computeIfAbsent(screen, s -> factories.get(s).get());
-        app.setCenter(node);
+        // Data can change on other screens, so refresh each screen when it is opened.
+        app.setCenter(factories.get(screen).get());
     }
 
     private void refreshStatus() {
@@ -133,9 +128,4 @@ public class MainWindow {
         root.setCenter(page);
     }
 
-    private static Node placeholder(Screen screen, String issue) {
-        VBox page = Views.page(screen.toString());
-        page.getChildren().add(Views.wrapped("This screen is planned for a later milestone (issue " + issue + ")."));
-        return page;
-    }
 }

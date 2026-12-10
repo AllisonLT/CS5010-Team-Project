@@ -26,7 +26,46 @@ public final class ApiModels {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Capabilities(List<Integer> forecastHorizonsMinutes, int forecastMinimumHistoryMinutes,
-                               List<String> forecastSensorIds, long maxUploadBytes) {
+                               List<String> forecastSensorIds, long maxUploadBytes,
+                               List<ProductCategory> productCategories, int shelfLifeMaxGapMinutes) {
+    }
+
+    public record Range(double min, double max, double defaultValue) {
+    }
+
+    public record ProductCategory(String code, String label, Range initialLogCount,
+                                  Range physiologicalStateAlpha0, Range validatedTemperatureRangeC) {
+    }
+
+    public record TemperatureSource(String datasetId, String sensorId, String start, String end) {
+    }
+
+    public record ProductRequest(String name, String category, Double initialLogCount,
+                                 Double physiologicalStateAlpha0, TemperatureSource temperatureSource,
+                                 String notes, Long version) {
+    }
+
+    public record Product(String id, String name, String category, double initialLogCount,
+                          double physiologicalStateAlpha0, TemperatureSource temperatureSource, String notes,
+                          String status, long version, Instant createdAt, Instant updatedAt) {
+    }
+
+    public record ShelfLifeRequest(String productId, Double futureTemperatureC) {
+    }
+
+    public record ShelfLifeFactors(Integer minutesAbove4C, Double peakTemperatureC, Double meanTemperatureC,
+                                   Double growthShareAbove4C) {
+    }
+
+    public record ShelfLifeModel(String name, String version, String citationDoi, String mlServiceVersion) {
+    }
+
+    public record ShelfLifeResult(String id, String type, Instant createdAt, String productId, String productName,
+                                  String category, TemperatureSource temperatureSource, double futureTemperatureC,
+                                  double remainingShelfLifeHours, double shelfLifeUsedFraction, String spoilageRisk,
+                                  double estimatedLogCount, boolean pastSpoilageLevel, ShelfLifeFactors factors,
+                                  int interpolatedMinutes, List<String> flags, List<String> limitations,
+                                  ShelfLifeModel model, long durationMs) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

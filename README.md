@@ -1,12 +1,12 @@
 # Smart Cold Storage Monitor
 
-Smart Cold Storage Monitor is a local desktop application for cold-storage managers who need to monitor historical temperature conditions and identify possible temperature excursions before they occur. Users can upload sensor CSV datasets, inspect processed measurements, and request short-term temperature forecasts and predictive threshold warnings. The system uses a **JavaFX** desktop UI, a **Spring Boot** REST backend, a **Python FastAPI** forecasting service, and **MongoDB** for application metadata, prediction records, and audit logs. The second module, food spoilage-risk and remaining shelf-life estimation, has backend product APIs and a Python poultry growth-model endpoint; its desktop screens are still in progress. The poultry method is a published model, not trained ML; see [implementation and evaluation](docs/shelf_life.md). The proposed beef ML dataset is [assessed separately](docs/beef_dataset_assessment.md).
+Smart Cold Storage Monitor is a local desktop application for cold-storage managers who need to monitor historical temperature conditions and identify possible temperature excursions before they occur. Users can upload sensor CSV datasets, inspect processed measurements, and request short-term temperature forecasts and predictive threshold warnings. The system uses a **JavaFX** desktop UI, a **Spring Boot** REST backend, a **Python FastAPI** forecasting service, and **MongoDB** for application metadata, prediction records, and audit logs. The second module, food spoilage-risk and remaining shelf-life estimation, has backend product APIs and a Python poultry growth-model endpoint; its desktop screens are still in progress. The poultry method is a published model, not trained ML; see [implementation and evaluation](docs/shelf_life.md). A separate [experimental beef remaining-time model](docs/beef_remaining_life.md) is trained on the available beef dataset; it does not establish refrigerated shelf-life accuracy.
 
 ## Team
 
 | Member | GitHub Username | Role |
 |---|---|---|
-| Zi Ye | [@AllisonLT](https://github.com/AllisonLT) | Fullstack Developer |
+| Zi Ye | [@AllisonLT](https://github.com/AllisonLT) | ML Developer |
 | Leyang Pan | [@YuanSu526](https://github.com/YuanSu526) | ML Developer |
 | Bo Sun | [@qianxi66](https://github.com/qianxi66) | Fullstack Developer |
 
@@ -38,7 +38,74 @@ CS5010-Team-Project/
 └── README.md                 Project overview and local setup instructions
 ```
 
+## Experimental Beef Spoilage / Remaining-Time Model
+
+Validation report: [docs/spoilage_validation.md](docs/spoilage_validation.md).
+
+The CPU-only regressor estimates **hours until the dataset's first `spoiled`
+label**, using the five beef-cut series in
+[Mendeley version 3](https://doi.org/10.17632/mwmhh766fc.3).
+It is a label-defined demo, not a food-safety assessment or validated refrigerated
+shelf-life predictor.
+
+- TS1-TS3 train the models; TS4 selects the model; TS5 is evaluated once as the
+  final predictive test. The deployed model remains fitted on **three cuts**,
+  not retrained on validation/test data.
+- Candidates are scaled ridge regression, a temperature-plus-age random forest,
+  and an age-only random forest, compared with a training-median event countdown.
+  **The age-only random forest wins validation. Its only active predictor is
+  elapsed storage minutes; temperature benefit is not demonstrated.**
+- Validation and final-test mean absolute error before the spoiled label are both
+  **0.0688 hours**; all-minute MAE is **0.0836 hours**. These are errors against
+  recorded labels, not minute-precise physical spoilage measurements. TS4 and TS5
+  share the same label event time, which also equals the training cuts' mean
+  event time: a favorable coincidence, not evidence of broad generalization.
+- There are **five independent cuts, not 10,800 independent experiments**.
+  Measurements cover **29.1-39.8 C**, with correlated minute rows and hourly
+  class boundaries. Neither the beef classifier nor this regressor validates
+  refrigerated Zenodo histories. Temperature histories are still required and
+  checked against training support, even though the selected regressor uses age.
+
+After Python setup, train from the repository root (choose new output directories
+if files already exist):
+
+```powershell
+.\.venv\Scripts\python.exe services\ml\scripts\train_beef_remaining_life.py `
+  --beef-archive data\raw\beef\mwmhh766fc-3.zip `
+  --artifact-dir models\artifacts\beef\remaining_life `
+  --results-dir data\processed\beef\remaining_life\run1
+```
+
+In the current Conda checkout, substitute `.\.conda-env\python.exe`.
+Training never opens TS5. The separate final-evaluation command, saved outputs,
+and `POST /api/v1/predictions/remaining-life` startup/request commands are in the
+[model guide](docs/beef_remaining_life.md). The poultry and quality-classification
+endpoints remain separate; this new endpoint is not yet integrated into JavaFX
+or Spring Boot.
+
+### Limitations and Future Work
+
+> The current beef spoilage prototype uses only five independent beef-cut
+> trajectories: three for training, one for validation, and one for final testing.
+> Its target is a recorded spoilage-class boundary under warm ambient conditions,
+> and the selected model is age-driven rather than demonstrably temperature-driven.
+> Future work should collect more independent batches across refrigerated
+> temperatures, products, packaging, and initial quality levels, with verified
+> spoilage endpoints and sampling times. Such data are needed to evaluate
+> temperature sensitivity, quantify uncertainty, and validate remaining-life
+> predictions on genuinely new storage conditions.
+
 ## Setup and Run
+
+For the separate CPU-only beef quality-classification baseline (#33), see
+[baseline commands, split, and validation results](docs/beef_baseline.md).
+It is an offline experiment, not the poultry shelf-life API or a cold-storage
+remaining-shelf-life model.
+For CPU-only learned classifiers and the reusable labeled-product training CLI,
+see [product quality training](docs/product_quality_training.md).
+To serve the trained classifier, see
+[quality API setup and request commands](docs/product_quality_inference.md).
+It predicts experimental quality classes, not refrigerated shelf-life hours.
 
 This section describes how to build, run, and test the Smart Cold Storage Monitor locally on **Windows (PowerShell)** and **macOS (Terminal)**. The application consists of a JavaFX desktop UI, a Spring Boot backend, a Python FastAPI forecasting service, and MongoDB. Run all commands from the **repository root** unless otherwise noted.
 
@@ -331,6 +398,46 @@ In the JavaFX application:
 7. Open **Audit Log** and check for a `PREDICTION_CREATED` event from Spring Boot and an `ML_INFERENCE_SUCCEEDED` event from FastAPI.
 
 Each prediction requires **61 consecutive, valid one-minute readings** ending at the selected origin. Other sensor IDs are not supported by the currently trained models.
+
+#### Run a temperature prediction directly (without JavaFX)
+
+Complete preprocessing and model preparation in Steps 4–5, start MongoDB (Step 6),
+and leave FastAPI running in its own terminal (Step 7). The commands below run the
+temperature model directly; Spring Boot and JavaFX are not required for this check.
+Run them from the repository root in another terminal.
+
+### Windows
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready
+
+.\.venv\Scripts\python.exe services\ml\scripts\make_forecast_request.py --input data\processed\forecasting\all_sensors.csv --sensor SENSOR02 --threshold 10 --output data\processed\forecasting\sample_forecast_request.json
+
+$body = Get-Content -Raw data\processed\forecasting\sample_forecast_request.json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/predictions/temperature -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 10
+```
+
+replace `.\.venv\Scripts\python.exe` with `.\.conda-env\python.exe` if the environment is a conda
+
+### macOS
+
+```bash
+curl --fail-with-body http://127.0.0.1:8000/api/v1/ready
+
+./.venv/bin/python services/ml/scripts/make_forecast_request.py --input data/processed/forecasting/all_sensors.csv --sensor SENSOR02 --threshold 10 --output data/processed/forecasting/sample_forecast_request.json
+
+curl --fail-with-body -X POST http://127.0.0.1:8000/api/v1/predictions/temperature \
+  -H "Content-Type: application/json" \
+  --data-binary @data/processed/forecasting/sample_forecast_request.json
+```
+
+Possible error returns:
+
+HTTP 503 -> unavailable forecasting artifacts
+
+HTTP 422 -> rejected
+
+The module will report an error if no complete 61-minute history exists.
 
 ### 9. Build and Run Automated Tests
 

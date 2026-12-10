@@ -525,6 +525,45 @@ Definitions of each output are in #13. `spoilage_risk` is `low`, `medium`, or `h
 
 **Example check (for #36):** a 1,440-minute history at a constant 4.0 °C with N0 = 2.0, α0 = 1.0, and `future_temperature_c` = 4.0 should give `shelf_life_used_fraction` ≈ 24 / 229.5 ≈ 0.105 and `remaining_shelf_life_hours` ≈ 229.5 − 24 = 205.5. Here 229.5 h (9.56 d) is the total shelf life at 4 °C with b = 0.022.
 
+### Experimental: `POST /api/v1/predictions/quality` (#35)
+
+This separate ML-only endpoint serves the approved product-quality classifier,
+not poultry shelf-life hours or a new backend product category.
+The complete request, response, readiness, error contract, and startup commands
+are in [product_quality_inference.md](product_quality_inference.md).
+
+Required inputs are the deployed `product_id`, `storage_start_known: true`, and
+consecutive completed one-minute Celsius observations from storage minute 1.
+The result contains `quality_class`, descriptive `observed_factors`, model
+identity, flags, and limitations; no shelf-life duration or calibrated
+probability is returned. Unsupported products, tasks, temperatures, ages, or
+derived features return 422. Missing/incompatible artifacts return 503;
+estimator failures return 500.
+
+`GET /api/v1/quality/ready` independently advertises the single deployed product
+and training-support bounds. `/api/v1/ready` remains forecasting-only.
+Spring Boot and JavaFX do not yet call this experimental API; API A is unchanged.
+
+### Experimental: `POST /api/v1/predictions/remaining-life`
+
+This separate beef-only regression endpoint predicts hours to the dataset's
+first `spoiled` label, not validated refrigerated shelf life. Its complete
+request/response, training, final evaluation, and startup contract is in
+[beef_remaining_life.md](beef_remaining_life.md).
+
+Required inputs are `product_id: "beef"`, `storage_start_known: true`, and
+complete consecutive one-minute Celsius history from minute 1. The result
+includes `estimated_hours_to_spoiled_label`, hours as the target unit, future
+continuation assumptions, model identity, actual `active_predictors`, descriptive
+exposure factors, flags, and limitations. The selected five-cut experiment
+uses elapsed age only; temperature sensitivity is not demonstrated. Arbitrary
+future-temperature overrides, out-of-support histories, and other products are
+rejected with 422. Artifact failures return 503; estimator failures return 500.
+
+`GET /api/v1/remaining-life/ready` independently advertises its support and
+assumptions. The poultry `/predictions/shelf-life`, quality classifier, and API A
+are unchanged. Java/GUI integration remains separate.
+
 ## 4. Contract tests (for #28)
 
 - A JSON file of example requests and responses for both APIs lives in `docs/contracts/examples/` (to be added with #28). JUnit tests check the backend's mapping against them. pytest checks that FastAPI accepts the requests and returns responses with the same fields and types.

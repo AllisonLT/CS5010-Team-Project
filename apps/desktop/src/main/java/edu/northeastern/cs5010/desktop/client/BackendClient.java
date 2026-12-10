@@ -136,6 +136,39 @@ public class BackendClient {
         return send(get("/api/v1/predictions/" + id), new TypeReference<>() { });
     }
 
+    public List<ApiModels.Product> products() {
+        return send(get("/api/v1/products"), new TypeReference<>() { });
+    }
+
+    public ApiModels.Product createProduct(ApiModels.ProductRequest product) {
+        return send(jsonRequest("/api/v1/products", "POST", product), new TypeReference<>() { });
+    }
+
+    public ApiModels.Product updateProduct(String id, ApiModels.ProductRequest product) {
+        return send(jsonRequest("/api/v1/products/" + id, "PUT", product), new TypeReference<>() { });
+    }
+
+    public void deleteProduct(String id) {
+        send(request("/api/v1/products/" + id).DELETE().build(), null);
+    }
+
+    public ApiModels.ShelfLifeResult shelfLife(ApiModels.ShelfLifeRequest input) {
+        return send(jsonRequest("/api/v1/predictions/shelf-life", "POST", input), new TypeReference<>() { });
+    }
+
+    public ApiModels.ShelfLifeResult savedShelfLife(String id) {
+        return send(get("/api/v1/predictions/" + id), new TypeReference<>() { });
+    }
+
+    private HttpRequest jsonRequest(String path, String method, Object body) {
+        try {
+            return request(path).header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot serialize request.", e);
+        }
+    }
+
     static byte[] multipart(String boundary, Path file, String displayName, String sensorId) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String filename = file.getFileName().toString().replace("\"", "");

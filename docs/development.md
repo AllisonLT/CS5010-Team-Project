@@ -117,6 +117,22 @@ soon as it opens. The ML service may start later: until it is ready, the desktop
 The forecasting endpoint needs trained artifacts in `models/artifacts/forecasting` (or the folder named by
 `FORECAST_ARTIFACT_DIR`); see `docs/_ML_Forecasting_Handoff.md` on the ML branch for how to create them.
 
+In **Products & Shelf Life**, create or select a product, link an uploaded dataset/sensor and a
+whole-minute history window, then save before estimating. Category defaults and supported ranges
+come from the backend. A blank future temperature uses the last actual reading; an explicit value
+assumes a constant future temperature. This screen uses the existing poultry model, not the
+experimental beef models. Results include model limitations and descriptive exposure factors;
+they can be reopened under **Prediction History > Shelf life** without rerunning inference.
+Reload refreshes products/datasets and recovers from edit-version conflicts (unsaved edits are discarded
+only after confirmation). Navigating away rebuilds the screen, so save edits before leaving.
+
+The client/form tests run normally with Maven. To also exercise the JavaFX product/save/estimate/history
+controls in a graphical session, run:
+
+```powershell
+.\mvnw.cmd -pl apps\desktop -am '-Dtest=ShelfLifeViewTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-Ddesktop.guiTests=true' test
+```
+
 Check service liveness in another terminal:
 
 ```powershell

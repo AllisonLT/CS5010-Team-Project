@@ -1,6 +1,6 @@
 # Smart Cold Storage Monitor
 
-Smart Cold Storage Monitor is a local desktop application for cold-storage managers who need to monitor historical temperature conditions and identify possible temperature excursions before they occur. Users can upload sensor CSV datasets, inspect processed measurements, and request short-term temperature forecasts and predictive threshold warnings. The system uses a **JavaFX** desktop UI, a **Spring Boot** REST backend, a **Python FastAPI** forecasting service, and **MongoDB** for application metadata, prediction records, and audit logs. The second module, food spoilage-risk and remaining shelf-life estimation, has backend product APIs and a Python poultry growth-model endpoint; its desktop screens are still in progress. The poultry method is a published model, not trained ML; see [implementation and evaluation](docs/shelf_life.md). A separate [experimental beef remaining-time model](docs/beef_remaining_life.md) is trained on the available beef dataset; it does not establish refrigerated shelf-life accuracy.
+Smart Cold Storage Monitor is a local desktop application for cold-storage managers who need to monitor historical temperature conditions and identify possible temperature excursions before they occur. Users can upload sensor CSV datasets, inspect processed measurements, and request short-term temperature forecasts and predictive threshold warnings. The system uses a **JavaFX** desktop UI, a **Spring Boot** REST backend, a **Python FastAPI** inference service, and **MongoDB** for application metadata, prediction records, and audit logs. The **Products & Shelf Life** screen estimates spoilage risk and remaining shelf life for fresh poultry using a [published growth model](docs/shelf_life.md). The [experimental beef remaining-time model](docs/beef_remaining_life.md) estimates time to a recorded quality label under warm ambient conditions and is available through FastAPI.
 
 ## Team
 
@@ -66,22 +66,59 @@ shelf-life predictor.
   refrigerated Zenodo histories. Temperature histories are still required and
   checked against training support, even though the selected regressor uses age.
 
-After Python setup, train from the repository root (choose new output directories
-if files already exist):
+### Prepare the Beef Dataset and Artifacts
+
+Download the ZIP manually using **Download All** on the [Mendeley version 3
+dataset page](https://doi.org/10.17632/mwmhh766fc.3). Create `data/raw/beef/` in
+the repository and place the archive there as `mwmhh766fc-3.zip`. Keep the ZIP
+intact. Both experimental beef training scripts use this archive.
+
+After setting up Python in Step 3, run the training commands from the repository
+root. The commands save the artifacts where FastAPI looks for them by default.
+Reuse an existing artifact if it is compatible with the serving environment. If
+you retrain, choose fresh output directories and set the artifact path in
+FastAPI's terminal as described in the model guides.
+
+**Windows — PowerShell**
 
 ```powershell
+# Train the beef quality classifier.
+.\.venv\Scripts\python.exe services\ml\scripts\train_product_quality.py `
+  --beef-archive data\raw\beef\mwmhh766fc-3.zip `
+  --product-id beef `
+  --artifact-dir models\artifacts\quality `
+  --results-dir data\processed\beef\serving_v1
+
+# Train the beef remaining-time regressor.
 .\.venv\Scripts\python.exe services\ml\scripts\train_beef_remaining_life.py `
   --beef-archive data\raw\beef\mwmhh766fc-3.zip `
   --artifact-dir models\artifacts\beef\remaining_life `
   --results-dir data\processed\beef\remaining_life\run1
 ```
 
-In the current Conda checkout, substitute `.\.conda-env\python.exe`.
-Training never opens TS5. The separate final-evaluation command, saved outputs,
-and `POST /api/v1/predictions/remaining-life` startup/request commands are in the
-[model guide](docs/beef_remaining_life.md). The poultry and quality-classification
-endpoints remain separate; this new endpoint is not yet integrated into JavaFX
-or Spring Boot.
+**macOS — Terminal**
+
+```bash
+# Train the beef quality classifier.
+./.venv/bin/python services/ml/scripts/train_product_quality.py \
+  --beef-archive data/raw/beef/mwmhh766fc-3.zip \
+  --product-id beef \
+  --artifact-dir models/artifacts/quality \
+  --results-dir data/processed/beef/serving_v1
+
+# Train the beef remaining-time regressor.
+./.venv/bin/python services/ml/scripts/train_beef_remaining_life.py \
+  --beef-archive data/raw/beef/mwmhh766fc-3.zip \
+  --artifact-dir models/artifacts/beef/remaining_life \
+  --results-dir data/processed/beef/remaining_life/run1
+```
+
+Train and serve with the same Python environment. For a project-specific Conda
+environment, use `.\.conda-env\python.exe` on Windows or `./.conda-env/bin/python`
+on macOS. After starting FastAPI in Step 7, see the readiness and request commands
+in the [quality API guide](docs/product_quality_inference.md) and the
+[remaining-time model guide](docs/beef_remaining_life.md). Both beef models are
+served directly by FastAPI.
 
 ### Limitations and Future Work
 
@@ -238,7 +275,7 @@ data/processed/forecasting/
 
 ### 5. Prepare Trained Forecasting Models (First-Time Setup)
 
-The ML inference service **requires saved model artifacts**. These artifacts are excluded from Git, so a fresh clone does not contain them. You must either generate them locally using the commands below **or obtain the same trusted artifact files from a teammate**. This is a one-time setup step, not part of each application startup.
+Temperature forecasts and predictive warnings require saved model artifacts. For a fresh clone, generate them locally using the commands below or obtain the same trusted artifact files from a teammate. This setup is needed only once per checkout.
 
 The production inference path currently uses **damped-trend point forecasts** and **future-peak quantile models** for 15-, 30-, and 60-minute horizons. The alternative Ridge, Random Forest, and HistGradientBoosting experiment scripts are **not required** for starting the application.
 
@@ -357,7 +394,7 @@ Keep these three terminals open while using the application. The desktop communi
 
 Point both services at the same database so the desktop can show audit events from both. In authenticated mode, set `MONGODB_URI` in the backend terminal and `ML_AUDIT_MONGODB_URI` in the FastAPI terminal using their respective accounts. Keep credentials and machine-specific `.env` files outside version control.
 
-### 8. Verify the Services and Run a Forecast
+### 8. Verify the Services and Run a Prediction
 
 Open another terminal and check the following endpoints after starting the services.
 
@@ -406,7 +443,7 @@ and leave FastAPI running in its own terminal (Step 7). The commands below run t
 temperature model directly; Spring Boot and JavaFX are not required for this check.
 Run them from the repository root in another terminal.
 
-### Windows
+**Windows — PowerShell**
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready
@@ -419,7 +456,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/predictions/tem
 
 replace `.\.venv\Scripts\python.exe` with `.\.conda-env\python.exe` if the environment is a conda
 
-### macOS
+**macOS — Terminal**
 
 ```bash
 curl --fail-with-body http://127.0.0.1:8000/api/v1/ready
@@ -438,6 +475,42 @@ HTTP 503 -> unavailable forecasting artifacts
 HTTP 422 -> rejected
 
 The module will report an error if no complete 61-minute history exists.
+
+#### Run a poultry shelf-life estimate
+
+The published poultry model ships with FastAPI. For the poultry demo, set up
+Python in Step 3, start MongoDB in Step 6, and use the Windows or macOS startup
+commands in Step 7. Have a sensor CSV ready to upload, such as
+`data/raw/SENSOR01_preprocessed.csv` from Step 4. The sensor preprocessing and
+model artifacts in Steps 4–5 are for temperature forecasting, and the ZIP under
+`data/raw/beef/` is for the experimental beef models.
+
+To reproduce the published poultry reference cases from the repository root,
+run the following optional check after Step 3.
+
+**Windows — PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe services\ml\scripts\evaluate_shelf_life.py
+```
+
+**macOS — Terminal**
+
+```bash
+./.venv/bin/python services/ml/scripts/evaluate_shelf_life.py
+```
+
+In the JavaFX application:
+
+1. In **Datasets**, click **Upload CSV…** and select `data/raw/SENSOR01_preprocessed.csv` if it has not already been uploaded.
+2. Open **Products & Shelf Life**, click **New product**, and enter a name such as `Poultry demo batch`. Select **Fresh poultry (aerobic storage)** and keep the default initial count of `2.0` and alpha0 of `1.0`.
+3. Check **Link temperature history**, choose the uploaded dataset and `SENSOR01`, and enter `2024-09-02 09:37` to `2024-09-02 11:06` for the demo window. Enter times as `yyyy-MM-dd HH:mm` in the dataset's time. If you use a different dataset, choose a window with at least 60 minutes of usable readings.
+4. Scroll down and click **Save product**. Set **Future temperature (C)** to `4` and click **Estimate shelf life**. The demo window gives about **223.53 hours** remaining. A blank future temperature uses the last reading in the linked window.
+5. Change the future temperature to `10` and estimate again to compare the results. The same demo window gives about **88.49 hours** remaining at the warmer temperature.
+6. Open **Prediction History**, select **Shelf life**, click **Apply**, and double-click a row to reopen a saved estimate.
+
+See the [poultry API guide](docs/shelf_life.md) for the direct FastAPI request,
+model assumptions, and validation limits.
 
 ### 9. Build and Run Automated Tests
 
@@ -492,13 +565,13 @@ Statuses compare the code on this branch with the **Phase 1 SRS functional requi
 | FR-7: Show history, forecast, and actual readings on a line chart and in a table | Partial | `ForecastView` shows forecasts, peak estimates, and actual readings in a table; the line chart is not built yet |
 | FR-8: Warn for each period that exceeds the threshold, with the expected start time | Complete | `threshold_warning.py` (ML); `TemperatureForecastService.warning`; `ForecastView` |
 | FR-9: Evaluate the forecasting model against persistence on held-out data | Complete | `services/ml/scripts/evaluate_trend_test.py` scores the frozen models once on the test partition; results in the [QA report](docs/qa_report.md#4-tests-performed) (15 and 30 min meet NFR-3, 60 min misses at 9.8%). Validation work: [`docs/model_baseline.md`](docs/model_baseline.md), [`docs/model_improvement_experiment.md`](docs/model_improvement_experiment.md) |
-| FR-10: Create, edit, and delete product profiles | Partial | Backend API complete: `product/ProductController`, `ProductService` (`/api/v1/products`); desktop product screen not built yet |
-| FR-11: Link a product to a dataset and time range | Partial | Backend complete: `ProductService.checkSource` validates the dataset, sensor, and window; desktop screen not built yet |
-| FR-12: Compute exposure features (time above 4 °C, peak, cumulative exposure) | Implemented at API level | Python `shelf_life.py` calculates interpolated exposure/growth factors; backend sends and stores them; desktop display remains pending |
-| FR-13: Return a risk level and remaining shelf life in hours | Partial | Backend and Python shelf-life endpoints implemented using the published poultry model (not trained ML); desktop Shelf Life screen and full-stack review remain pending |
-| FR-14: List the main factors behind each estimate | Partial | Factors and model limitations are part of the `ShelfLife.Response`; not yet shown in the desktop app |
+| FR-10: Create, edit, and delete product profiles | Complete | **Products & Shelf Life** uses the product API (`/api/v1/products`) to manage product profiles |
+| FR-11: Link a product to a dataset and time range | Complete | **Products & Shelf Life** links a dataset, sensor, and time window. `ProductService.checkSource` validates the link |
+| FR-12: Compute exposure features (time above 4 °C, peak, cumulative exposure) | Implemented for poultry | `shelf_life.py` calculates the exposure and growth factors. The backend stores them and the desktop displays them |
+| FR-13: Return a risk level and remaining shelf life in hours | Implemented for poultry | The desktop calls the published poultry growth model through the backend and displays risk and remaining hours |
+| FR-14: List the main factors behind each estimate | Implemented for poultry | The desktop shows descriptive exposure factors and model limitations from the saved estimate |
 | FR-15: Evaluate the Module 2 method against reference cases | Implemented reference checks | `test_shelf_life.py` and `evaluate_shelf_life.py` reproduce published cases and compare a fixed 4 C baseline; not held-out dataset accuracy |
-| FR-16: Save every prediction and show it in the prediction history | Partial | `PredictionHistory`, `PredictionController` save and list both forecast and shelf-life results; `PredictionHistoryView` reopens forecasts only |
+| FR-16: Save every prediction and show it in the prediction history | Complete | `PredictionHistoryView` lists and reopens saved forecast and poultry shelf-life results |
 | FR-17: Audit uploads, deletions, product changes, predictions, warnings, and errors | Complete | `audit/AuditService`, `AuditEventType`; FastAPI `services/ml/src/cold_storage_ml/audit.py` |
 | FR-18: Each audit record has time, event type, source, affected IDs, outcome, and details | Complete | `audit/AuditRecord` |
 | FR-19: Audit records can only be inserted and read | Complete | `AuditRepository` (insert/read only), `AuditController` rejects changes with 405; MongoDB accounts in [`scripts/setup-mongo-audit.js`](scripts/setup-mongo-audit.js) |
@@ -519,8 +592,8 @@ The project is tracked across ten milestones. See [PROJECT_TIMELINE.md](PROJECT_
 | M3 | Local Application and Dataset Workflow | Nov 8, 2026 | ✅ Implemented |
 | M4 | Java-to-Python Inference Integration | Nov 12, 2026 | ✅ Implemented |
 | M5 | Temperature Forecasting Model | Nov 19, 2026 | ✅ Implemented |
-| M6 | Spoilage and Shelf-Life Model | Nov 22, 2026 | 🟡 In progress. Backend and Python poultry APIs implemented; published-reference checks available. No trained spoilage ML model or beef integration. |
-| M7 | Complete Two-Module Application | Nov 29, 2026 | 🟡 In progress. Prediction History and Audit Log screens are done; product and Shelf Life screens are pending. |
+| M6 | Spoilage and Shelf-Life Model | Nov 22, 2026 | 🟡 In progress. The desktop uses the published poultry model, with reference checks available. Experimental beef models are served through FastAPI. |
+| M7 | Complete Two-Module Application | Nov 29, 2026 | 🟡 In progress. Products & Shelf Life, Prediction History, and Audit Log are available in the desktop app. |
 | M8 | Automated QA and Held-Out Evaluation | Dec 6, 2026 | 🟡 In progress. Held-out evaluation and latency measurements pending. |
 | M9 | End-to-End Validation and Release Candidate | Dec 13, 2026 | ⚪ Not Started |
 | M10 | Local Release, Documentation, and Submission | Dec 21, 2026 | 🟡 Documentation Started |
@@ -535,7 +608,7 @@ The project is tracked across ten milestones. See [PROJECT_TIMELINE.md](PROJECT_
 4. The backend saves the prediction and its audit events, and the desktop shows the forecasts, warnings, and actual readings.
 5. **Prediction History** reopens the saved forecast, and **Audit Log** shows the Spring Boot and FastAPI events.
 
-**Shelf-life estimation (Module 2)** has backend product/history integration and the Python `/api/v1/predictions/shelf-life` endpoint. The Python endpoint implements the published poultry model without forecasting artifacts; see [commands and limitations](docs/shelf_life.md). Desktop screens and a fresh-stack integration review are still needed.
+**Shelf-life estimation (Module 2)** uses the published poultry growth model. In **Products & Shelf Life**, link a product to uploaded temperature readings, save it, and request an estimate. Spring Boot calls the Python `/api/v1/predictions/shelf-life` endpoint and saves the result for **Prediction History**. See the [poultry walkthrough](#run-a-poultry-shelf-life-estimate).
 
 ## Scope and Design Changes Since Phase 1
 
@@ -603,8 +676,7 @@ On Windows use `.\mvnw.cmd` and `.\.venv\Scripts\python.exe`. Without Docker, th
 
 ## Known Issues
 
-- Shelf-life uses a published poultry growth model, not trained ML; no beef model is integrated, and fresh-stack shelf-life verification remains pending.
-- The desktop app has no product or Shelf Life screen yet, and Prediction History cannot reopen shelf-life results.
+- Desktop shelf-life estimates are currently limited to fresh poultry in aerobic storage. The experimental beef endpoints are available through FastAPI.
 - The forecast screen shows a table but not the line chart required by FR-7.
 - Forecasts support only SENSOR01, SENSOR02, and SENSOR04, the sensors the models were trained on.
 - On the held-out test set the 60-minute forecast is 9.8% better than persistence, just short of the 10% target in NFR-3, and it is worse than persistence for SENSOR04 (15 and 30 minutes meet the target).
@@ -612,7 +684,6 @@ On Windows use `.\mvnw.cmd` and `.\.venv\Scripts\python.exe`. Without Docker, th
 
 ## Next Steps
 
-- Add the desktop product and Shelf Life screens, then let Prediction History reopen shelf-life results.
 - Add the forecast line chart.
 - Freeze the models, run the held-out evaluation for both modules, and measure end-to-end latency.
 - Add coverage reports and end-to-end failure tests (ML service or MongoDB unavailable).

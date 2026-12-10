@@ -11,6 +11,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
@@ -61,6 +62,12 @@ class ShelfLifeViewTest {
         });
         await(() -> !combo(root, "product-dataset").getItems().isEmpty());
         fx(() -> {
+            TitledPane advanced = (TitledPane) root.lookup("#advanced-microbiology");
+            assertThat(advanced.isExpanded()).isFalse();
+            assertThat(button(root, "initial-count-info").getTooltip().getText())
+                    .contains("colony-forming units", "not a measurement");
+            assertThat(button(root, "physiological-state-alpha0-info").getTooltip().getText())
+                    .contains("adaptation", "no initial growth lag");
             ((TextField) root.lookup("#product-name")).setText("Batch");
             ((CheckBox) root.lookup("#link-history")).fire();
             combo(root, "product-dataset").getSelectionModel().selectFirst();
@@ -74,6 +81,8 @@ class ShelfLifeViewTest {
         fx(() -> {
             assertThat(client.saved.temperatureSource().start()).isEqualTo("2024-09-02T09:36:00");
             assertThat(client.saved.version()).isNull();
+            assertThat(client.saved.initialLogCount()).isEqualTo(2.0);
+            assertThat(client.saved.physiologicalStateAlpha0()).isEqualTo(1.0);
             button(root, "estimate-shelf-life").fire();
             return null;
         });
@@ -83,6 +92,11 @@ class ShelfLifeViewTest {
             assertThat(labels(root)).anyMatch(text -> text.contains("Remaining shelf life: 60.00 hours"));
             assertThat(labels(root)).contains("Not a safety guarantee");
             ((TextField) root.lookup("#product-name")).setText("Edited batch");
+            TitledPane advanced = (TitledPane) root.lookup("#advanced-microbiology");
+            advanced.setExpanded(true);
+            ((TextField) root.lookup("#initial-count")).setText("3.0");
+            ((TextField) root.lookup("#physiological-state-alpha0")).setText("0.5");
+            advanced.setExpanded(false);
             assertThat(((VBox) root.lookup("#shelf-life-result")).getChildren()).isEmpty();
             assertThat(button(root, "estimate-shelf-life").isDisabled()).isTrue();
             button(root, "save-product").fire();
@@ -91,6 +105,8 @@ class ShelfLifeViewTest {
         await(() -> !button(root, "estimate-shelf-life").isDisabled());
         fx(() -> {
             assertThat(client.saved.version()).isEqualTo(1L);
+            assertThat(client.saved.initialLogCount()).isEqualTo(3.0);
+            assertThat(client.saved.physiologicalStateAlpha0()).isEqualTo(0.5);
             TextField future = (TextField) root.lookup("#future-temperature");
             future.setText("NaN");
             assertThat(button(root, "estimate-shelf-life").isDisabled()).isTrue();

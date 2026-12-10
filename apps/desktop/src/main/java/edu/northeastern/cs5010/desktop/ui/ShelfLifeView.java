@@ -3,6 +3,7 @@ package edu.northeastern.cs5010.desktop.ui;
 import edu.northeastern.cs5010.desktop.client.ApiModels;
 import edu.northeastern.cs5010.desktop.client.BackendClient;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -15,10 +16,13 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
+import javafx.util.Duration;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -66,6 +70,8 @@ final class ShelfLifeView {
         this.client = client;
         products.setId("products");
         name.setId("product-name");
+        initial.setId("initial-count");
+        alpha.setId("physiological-state-alpha0");
         linked.setId("link-history");
         dataset.setId("product-dataset");
         save.setId("save-product");
@@ -129,15 +135,30 @@ final class ShelfLifeView {
         editor.setVgap(8);
         editor.addRow(0, new Label("Name"), name);
         editor.addRow(1, new Label("Category"), category);
-        editor.addRow(2, new Label("Initial count (log10 CFU/g)"), initial);
-        editor.addRow(3, new Label("Physiological state alpha0"), alpha);
-        editor.addRow(4, new Label("Notes"), notes);
-        editor.addRow(5, linked);
-        editor.addRow(6, new Label("Dataset"), dataset);
-        editor.addRow(7, new Label("Sensor"), sensor);
-        editor.addRow(8, new Label("Window start (dataset time)"), start);
-        editor.addRow(9, new Label("Window end (dataset time)"), end);
-        editor.addRow(10, new Label("Future temperature (C)"), future);
+        GridPane microbiology = new GridPane();
+        microbiology.setHgap(8);
+        microbiology.setVgap(8);
+        microbiology.addRow(0, microbiologyLabel("Initial count (log10 CFU/g)", initial,
+                "Assumed microbial count at the beginning of the linked temperature history, on a base-10 "
+                        + "logarithmic scale. A value of 2.0 represents 100 colony-forming units (CFU) per "
+                        + "sampling unit. This is a model input, not a measurement from temperature sensors."),
+                initial);
+        microbiology.addRow(1, microbiologyLabel("Physiological state alpha0", alpha,
+                "Dimensionless initial adaptation of the microorganisms to their environment. "
+                        + "A value of 1.0 assumes fully adapted cells with no initial growth lag; lower values "
+                        + "model a longer adaptation phase before growth. This is an assumed model input."),
+                alpha);
+        TitledPane advanced = new TitledPane("Advanced microbiology settings", microbiology);
+        advanced.setId("advanced-microbiology");
+        advanced.setExpanded(false);
+        editor.add(advanced, 0, 2, 2, 1);
+        editor.addRow(3, new Label("Notes"), notes);
+        editor.addRow(4, linked);
+        editor.addRow(5, new Label("Dataset"), dataset);
+        editor.addRow(6, new Label("Sensor"), sensor);
+        editor.addRow(7, new Label("Window start (dataset time)"), start);
+        editor.addRow(8, new Label("Window end (dataset time)"), end);
+        editor.addRow(9, new Label("Future temperature (C)"), future);
         fresh.setOnAction(e -> {
             if (discard()) {
                 filling = true;
@@ -430,6 +451,23 @@ final class ShelfLifeView {
 
     private static String text(Object value) {
         return value == null ? "Not available" : value.toString();
+    }
+
+    private static HBox microbiologyLabel(String title, TextField input, String description) {
+        Label label = new Label(title);
+        label.setLabelFor(input);
+        Tooltip tooltip = new Tooltip(description);
+        tooltip.setWrapText(true);
+        tooltip.setMaxWidth(380);
+        tooltip.setShowDelay(Duration.millis(200));
+        Button info = new Button("i");
+        info.setId(input.getId() + "-info");
+        info.setAccessibleText("About " + title);
+        info.setTooltip(tooltip);
+        info.setStyle("-fx-font-size: 11; -fx-padding: 1 6 1 6;");
+        HBox heading = new HBox(6, label, info);
+        heading.setAlignment(Pos.CENTER_LEFT);
+        return heading;
     }
 
     private static <T> StringConverter<T> converter(Function<T, String> label) {
